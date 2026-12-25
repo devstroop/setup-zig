@@ -17,7 +17,7 @@ set -euo pipefail
 
 INDEX_URL="${INDEX_URL:-https://ziglang.org/download/index.json}"
 
-python() {
+run_python() {
     if command -v python3 >/dev/null 2>&1; then
         python3 "$@"
     else
@@ -65,7 +65,7 @@ resolve() {
     index="$(fetch_index)"
     # Resolves the requested version and prints: resolved<TAB>url<TAB>shasum
     local info
-    info="$(INPUT_VERSION="$INPUT_VERSION" platform="$platform" python - "$index" <<'PYEOF'
+    info="$(INPUT_VERSION="$INPUT_VERSION" platform="$platform" run_python - "$index" <<'PYEOF'
 import json, os, sys
 
 index_path = sys.argv[1]
@@ -76,9 +76,14 @@ with open(index_path) as f:
     index = json.load(f)
 
 if requested == "latest":
+    def is_stable(v):
+        parts = v.split(".")
+        return all(p.isdigit() for p in parts)
     def key(v):
         return tuple(int(p) for p in v.split("."))
-    releases = sorted((v for v in index if v != "master"), key=key)
+    releases = sorted((v for v in index if v != "master" and is_stable(v)), key=key)
+    if not releases:
+        sys.exit("setup-zig: no stable releases found in index.json")
     requested = releases[-1]
 elif requested == "master":
     requested = "master"
@@ -115,6 +120,10 @@ PYEOF
 }
 
 verify_sha256() { # file expected
+    if [ -z "${2:-}" ]; then
+        echo "setup-zig: missing expected SHA-256 checksum for $1" >&2
+        exit 1
+    fi
     local actual
     if command -v sha256sum >/dev/null 2>&1; then
         actual="$(sha256sum "$1" | awk '{print $1}')"

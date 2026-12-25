@@ -28,8 +28,8 @@ outputs:
     description: 'Resolved Zig version that was installed (e.g. "0.15.2" or a nightly build string).'
     value: ${{ steps.resolve.outputs.zig-version }}
   cache-hit:
-    description: '"true" when the toolchain was restored from cache.'
-    value: ${{ steps.restore-toolchain.outputs.cache-hit }}
+    description: '"true" when a valid toolchain was restored from cache.'
+    value: ${{ steps.validate-toolchain.outputs.valid }}
 
 runs:
   using: 'composite'
@@ -60,6 +60,7 @@ runs:
       run: bash "${{ github.action_path }}/scripts/setup-posix.sh" validate
 
     - name: Install Zig (Linux/macOS)
+      id: install-posix
       if: runner.os != 'Windows' && steps.validate-toolchain.outputs.valid != 'true'
       shell: bash
       env:
@@ -68,6 +69,7 @@ runs:
       run: bash "${{ github.action_path }}/scripts/setup-posix.sh" install
 
     - name: Install Zig (Windows)
+      id: install-windows
       if: runner.os == 'Windows' && steps.validate-toolchain.outputs.valid != 'true'
       shell: pwsh
       env:
@@ -76,7 +78,7 @@ runs:
       run: pwsh -NoProfile -NonInteractive -File "${{ github.action_path }}/scripts/setup-windows.ps1"
 
     - name: Save toolchain to cache
-      if: always() && inputs.use-cache == 'true' && (steps.restore-toolchain.outputs.cache-hit != 'true' || steps.validate-toolchain.outputs.valid != 'true')
+      if: success() && inputs.use-cache == 'true' && (steps.install-posix.outcome == 'success' || steps.install-windows.outcome == 'success')
       continue-on-error: true
       uses: actions/cache/save@v6
       with:
@@ -92,20 +94,30 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ runner.temp }}/setup-zig-cache
-        key: setup-zig-global-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-key }}
+        key: setup-zig-global-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.zig-version }}-${{ inputs.cache-key }}
         restore-keys: |
+          setup-zig-global-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.zig-version }}-
           setup-zig-global-cache-${{ runner.os }}-${{ runner.arch }}-
 
-    - name: Point Zig global cache at the cached directory
+    - name: Point Zig global cache at the cached directory (Linux/macOS)
+      if: runner.os != 'Windows'
       shell: bash
       run: |
         mkdir -p "${{ runner.temp }}/setup-zig-cache"
         echo "ZIG_GLOBAL_CACHE_DIR=${{ runner.temp }}/setup-zig-cache" >> "$GITHUB_ENV"
 
+    - name: Point Zig global cache at the cached directory (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $cacheDir = Join-Path $env:RUNNER_TEMP "setup-zig-cache"
+        New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+        Add-Content -Path $env:GITHUB_ENV -Value "ZIG_GLOBAL_CACHE_DIR=$cacheDir"
+
     - name: Save Zig global cache
-      if: always() && inputs.use-cache == 'true' && steps.restore-global-cache.outputs.cache-hit != 'true'
+      if: success() && inputs.use-cache == 'true' && steps.restore-global-cache.outputs.cache-hit != 'true'
       continue-on-error: true
       uses: actions/cache/save@v6
       with:
         path: ${{ runner.temp }}/setup-zig-cache
-        key: setup-zig-global-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-key }}
+        key: setup-zig-global-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.zig-version }}-${{ inputs.cache-key }}

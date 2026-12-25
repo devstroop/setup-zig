@@ -1,13 +1,15 @@
-# setup-windows.ps1 — install the Zig compiler on Windows.
+﻿# setup-windows.ps1 — install the Zig compiler on Windows.
 #
 # Expects env: DOWNLOAD_URL, EXPECTED_SHA256, RUNNER_TOOL_CACHE, GITHUB_PATH.
 # Downloads the tarball/zip, verifies SHA-256, extracts it under
 # $RUNNER_TOOL_CACHE\setup-zig and prepends the bin directory to $GITHUB_PATH.
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 
 $url = $env:DOWNLOAD_URL
 $expected = $env:EXPECTED_SHA256
+if (-not $expected) { throw "EXPECTED_SHA256 is required" }
 $toolCache = $env:RUNNER_TOOL_CACHE
 if (-not $toolCache) { throw "RUNNER_TOOL_CACHE is required" }
 $gitHubPath = $env:GITHUB_PATH
